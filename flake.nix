@@ -47,67 +47,22 @@
         let
           stdenv = pkgs.stdenv;
 
-          version = "0.1.0";
+          # バージョンは gleam.toml を正とする (tagpr が更新する)。
+          version = (builtins.fromTOML (builtins.readFile ./gleam.toml)).version;
 
           # Gleam のソースを JavaScript にコンパイルする。
-          # gleam.nix は `gleam2nix gleam.nix` で manifest.toml から生成する。
+          # 依存は評価時に manifest.toml から組み立てる (nix/gleam-deps.nix)。
           tasukiGleam = pkgs.buildGleamApplication {
             pname = "tasuki";
             inherit version;
             src = pkgs.lib.cleanSource ./.;
-            # hinoto はモノレポで、パッケージは packages/hinoto にある。
-            # gleam2nix は git 依存の path を扱わないので、ここで向け直す。
-            # gleamNixOverrides はアプリ本体の beamDeps が決まった後に適用されて
-            # 効かないため、gleam.nix が返す scope を直接上書きする。
-            gleamNix =
-              args:
-              (import ./gleam.nix args).overrideScope (
-                _final: prev: {
-                  hinoto = prev.hinoto.overrideAttrs (old: {
-                    src = "${old.src}/packages/hinoto";
-                    # compile-package は test/ もコンパイルするが、テストが使う
-                    # dev 依存 (gleeunit) は beamDeps に含まれないので取り除く。
-                    postPatch = (old.postPatch or "") + ''
-                      rm -rf test
-                    '';
-                  });
-                }
-              );
+            gleamNix = args: import ./nix/gleam-deps.nix (args // { manifest = ./manifest.toml; });
             gleam = pkgs.gleam.bin.latest;
             target = "javascript";
           };
 
-          # npm の依存 (@noble/curves, @noble/hashes)。
-          # bun.lock を更新したら outputHash も更新する。
-          tasukiNodeModules = stdenv.mkDerivation {
-            pname = "tasuki-node-modules";
-            inherit version;
-            src = pkgs.lib.fileset.toSource {
-              root = ./.;
-              fileset = pkgs.lib.fileset.unions [
-                ./package.json
-                ./bun.lock
-              ];
-            };
-            nativeBuildInputs = [ pkgs.bun ];
-            dontConfigure = true;
-            buildPhase = ''
-              runHook preBuild
-              export HOME=$TMPDIR
-              bun install --frozen-lockfile --no-progress --ignore-scripts
-              runHook postBuild
-            '';
-            installPhase = ''
-              runHook preInstall
-              mkdir -p $out
-              cp -r node_modules $out/
-              runHook postInstall
-            '';
-            dontFixup = true;
-            outputHashMode = "recursive";
-            outputHashAlgo = "sha256";
-            outputHash = "sha256-vTLKCUNELazPPwrpFBm7Yarql/0wb8NSbTEuQFS8cnU=";
-          };
+          # npm の依存。bun.lock の integrity から組み立てる (nix/node-modules.nix)。
+          tasukiNodeModules = pkgs.callPackage ./nix/node-modules.nix { } ./bun.lock;
 
           # bun build --compile で単一の実行ファイルにする。
           tasuki = stdenv.mkDerivation {

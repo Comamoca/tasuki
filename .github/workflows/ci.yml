@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test (Bun)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v35
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Install dependencies
+        run: |
+          nix develop --command bun install --frozen-lockfile
+          nix develop --command gleam deps download
+
+      - name: Check formatting
+        run: nix develop --command gleam format --check src test
+
+      - name: Check code
+        run: nix develop --command gleam check
+
+      - name: Run tests
+        run: nix develop --command gleam test
+
+  nix-build:
+    name: Nix build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v35
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      # Gleam と npm の依存は manifest.toml と bun.lock から組み立てるので、
+      # Renovate がロックファイルを更新した場合もここでビルドを確かめる。
+      - name: Build single executable
+        run: nix build .#tasuki -L
+
+      - name: Smoke test
+        run: |
+          TASUKI_PORT=7777 TASUKI_DB="$RUNNER_TEMP/tasuki.db" ./result/bin/tasuki &
+          for _ in $(seq 1 30); do
+            curl -sf -H 'accept: application/nostr+json' http://127.0.0.1:7777 && exit 0
+            sleep 1
+          done
+          exit 1

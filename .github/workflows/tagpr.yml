@@ -1,0 +1,94 @@
+name: tagpr
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  tagpr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tagpr.outputs.tag }}
+
+    steps:
+      # GITHUB_TOKEN で作った PR では CI が起動しないので、GitHub App のトークンを使う。
+      - id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: read
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: tagpr
+        uses: Songmu/tagpr@v1
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+
+  # リリースのビルドはタグの push を待たず、tagpr の出力を受けて同じワークフローで行う。
+  release:
+    needs: tagpr
+    if: needs.tagpr.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.tagpr.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tagpr.outputs.tag }}
+
+      - uses: nixbuild/nix-quick-install-action@v35
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Build Gleam sources
+        run: nix develop --command gleam build
+
+      # Nix の bun はホストと同じ target のとき自分自身をベースに使い、
+      # interpreter が /nix/store を指すバイナリになる。配布用には公式の bun を使う。
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install npm dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Compile executables
+        run: |
+          mkdir -p dist
+          for target in \
+            linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl \
+            darwin-x64 darwin-arm64 \
+            windows-x64 windows-arm64
+          do
+            bun build ./main.mjs --compile --minify \
+              --target="bun-$target" \
+              --outfile="dist/tasuki-$TAG-$target"
+          done
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Smoke test (linux-x64)
+        run: |
+          TASUKI_PORT=7777 TASUKI_DB="$RUNNER_TEMP/tasuki.db" "./dist/tasuki-$TAG-linux-x64" &
+          for _ in $(seq 1 30); do
+            curl -sf -H 'accept: application/nostr+json' http://127.0.0.1:7777 && exit 0
+            sleep 1
+          done
+          exit 1
+
+      - name: Upload release assets
+        run: gh release upload "$TAG" dist/* --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

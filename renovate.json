@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "nix": {
+    "enabled": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true
+  },
+  "packageRules": [
+    {
+      "description": "minor 以下の更新は、公開から 7 日経ち CI が通れば自動でマージする",
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+      "minimumReleaseAge": "7 days",
+      "automerge": true
+    }
+  ],
+  "internalChecksFilter": "strict",
+  "platformAutomerge": false
+}
