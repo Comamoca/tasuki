@@ -20,7 +20,7 @@ import tasuki/stats
 
 pub const software = "https://github.com/Comamoca/tasuki"
 
-pub const version = "0.1.1"
+pub const version = "0.1.2"
 
 pub fn handler(
   relay: Relay,
