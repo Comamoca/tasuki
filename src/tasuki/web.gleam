@@ -17,7 +17,7 @@ import tasuki/relay.{type Relay}
 
 pub const software = "https://github.com/Comamoca/tasuki"
 
-pub const version = "0.1.0"
+pub const version = "0.1.1"
 
 pub fn handler(
   relay: Relay,
