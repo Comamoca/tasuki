@@ -1,0 +1,8 @@
+/build
+/node_modules
+/.direnv
+*.db
+*.db-shm
+*.db-wal
+/dist
+/result

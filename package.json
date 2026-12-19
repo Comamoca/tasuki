@@ -1,0 +1,13 @@
+{
+  "name": "tasuki",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "gleam build && bun build ./main.mjs --target bun --minify --outfile dist/tasuki.js",
+    "start": "bun dist/tasuki.js"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  }
+}
