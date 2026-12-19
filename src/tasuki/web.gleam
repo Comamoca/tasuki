@@ -3,6 +3,7 @@
 import gleam/http
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
+import gleam/int
 import gleam/javascript/promise.{type Promise}
 import gleam/json
 import gleam/list
@@ -12,8 +13,10 @@ import hinoto/body.{type Body, StringBody}
 import hinoto/runtime/bun
 import hinoto/websocket.{type WebSocketHandler}
 import tasuki/hub.{type ConnectionId}
+import tasuki/log
 import tasuki/nostr/message
 import tasuki/relay.{type Relay}
+import tasuki/stats
 
 pub const software = "https://github.com/Comamoca/tasuki"
 
@@ -31,10 +34,12 @@ pub fn handler(
           websocket_handler(relay),
           hub.new_connection_id(),
         )
-      False ->
+      False -> {
+        stats.increment(relay.stats, stats.HttpRequest)
         hinoto.handle(ctx, fn(req) {
           promise.resolve(http_response(relay, req))
         })
+      }
     }
   }
 }
@@ -88,6 +93,11 @@ fn websocket_handler(relay: Relay) -> WebSocketHandler(ConnectionId, Nil) {
   websocket.handler(
     on_open: fn(socket, id, _ctx) {
       hub.register(relay.hub, id, socket)
+      stats.increment(relay.stats, stats.WebSocketConnect)
+      log.info("websocket connected", [
+        #("connection_id", id),
+        #("connections", int.to_string(hub.connection_count(relay.hub))),
+      ])
       promise.resolve(id)
     },
     on_message: fn(socket, id, _ctx, msg) {
@@ -110,6 +120,10 @@ fn websocket_handler(relay: Relay) -> WebSocketHandler(ConnectionId, Nil) {
     },
     on_close: fn(_socket, id, _ctx) {
       hub.unregister(relay.hub, id)
+      log.info("websocket disconnected", [
+        #("connection_id", id),
+        #("connections", int.to_string(hub.connection_count(relay.hub))),
+      ])
       promise.resolve(Nil)
     },
   )

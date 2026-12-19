@@ -2,6 +2,7 @@ import fake_socket
 import gleam/json
 import gleam/list
 import gleam/option.{Some}
+import gleam/string
 import gleeunit
 import hinoto/websocket
 import tasuki/crypto
@@ -12,6 +13,7 @@ import tasuki/nostr/message
 import tasuki/relay
 import tasuki/repository
 import tasuki/repository/sqlite as sqlite_repository
+import tasuki/stats
 
 pub fn main() -> Nil {
   gleeunit.main()
@@ -248,4 +250,54 @@ pub fn relay_limits_subscriptions_test() {
     relay.handle(r, conn, message.ClientReq("a", [filter.empty()]))
   let assert [message.RelayClosed("b", _)] =
     relay.handle(r, conn, message.ClientReq("b", [filter.empty()]))
+}
+
+// --- stats --------------------------------------------------------------
+
+fn counts(entries: List(#(String, String, Int))) -> List(#(String, Int)) {
+  entries
+  |> list.map(fn(entry) { #(entry.1, entry.2) })
+  |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+}
+
+pub fn relay_counts_messages_test() {
+  let r = relay.new(relay.default_config(), new_repository())
+  let #(conn, _) = connect(r)
+  let e = note(100, 1, [], "hello")
+  let _ = relay.handle_text(r, conn, event_text(e))
+  let _ = relay.handle_text(r, conn, event_text(e))
+  let _ = relay.handle_text(r, conn, event_text(Event(..e, content: "x")))
+  let _ = relay.handle_text(r, conn, "[\"REQ\",\"s\",{}]")
+  let _ = relay.handle_text(r, conn, "[\"CLOSE\",\"s\"]")
+  let _ = relay.handle_text(r, conn, "not json")
+
+  assert counts(stats.take(r.stats))
+    == [
+      #("close", 1),
+      #("event_duplicate", 1),
+      #("event_rejected", 1),
+      #("event_saved", 1),
+      #("invalid_message", 1),
+      #("req", 1),
+    ]
+  // take の後は空になる。
+  assert stats.take(r.stats) == []
+}
+
+pub fn stats_flush_accumulates_in_sqlite_test() {
+  let assert Ok(connection) = sqlite_repository.open(":memory:")
+  let repo = sqlite_repository.new_stats(connection)
+  let s = stats.new()
+
+  stats.increment(s, stats.Req)
+  stats.increment(s, stats.Req)
+  stats.flush(s, repo)
+  stats.increment(s, stats.Req)
+  stats.increment(s, stats.HttpRequest)
+  stats.flush(s, repo)
+
+  let assert Ok(rows) = repo.daily()
+  assert counts(rows) == [#("http_request", 1), #("req", 3)]
+  // 書き出した後はメモリ上のカウンタが空になる。
+  assert stats.take(s) == []
 }

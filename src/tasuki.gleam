@@ -1,11 +1,15 @@
 import gleam/int
-import gleam/io
 import gleam/option.{Some}
 import gleam/result
 import hinoto/runtime/bun
+import tasuki/log
 import tasuki/relay
 import tasuki/repository/sqlite as sqlite_repository
+import tasuki/stats
 import tasuki/web
+
+/// 統計を SQLite に書き出す間隔。
+const stats_flush_interval_ms = 60_000
 
 /// 環境変数:
 /// - `TASUKI_PORT`: 待ち受けるポート (既定値 7777)
@@ -19,10 +23,24 @@ pub fn main() -> Nil {
 
   case sqlite_repository.open(db_path) {
     Error(error) ->
-      io.println_error("failed to open database: " <> error.message)
+      log.error("failed to open database", [
+        #("db", db_path),
+        #("reason", error.message),
+      ])
     Ok(connection) -> {
       let relay =
         relay.new(relay.default_config(), sqlite_repository.new(connection))
+      stats.start_flushing(
+        relay.stats,
+        sqlite_repository.new_stats(connection),
+        stats_flush_interval_ms,
+      )
+      log.info("starting tasuki", [
+        #("version", web.version),
+        #("host", host),
+        #("port", int.to_string(port)),
+        #("db", db_path),
+      ])
       bun.start_server(bun.handler(web.handler(relay)), Some(port), Some(host))
     }
   }

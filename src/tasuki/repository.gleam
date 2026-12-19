@@ -28,3 +28,16 @@ pub type EventRepository {
     query: fn(List(Filter)) -> Result(List(Event), RepositoryError),
   )
 }
+
+/// 日ごとのカウンタ `#(day, metric, count)`。day は UTC の `YYYY-MM-DD`。
+pub type DailyCount =
+  #(String, String, Int)
+
+pub type StatsRepository {
+  StatsRepository(
+    /// 各カウンタに count を加算する。
+    add: fn(List(DailyCount)) -> Result(Nil, RepositoryError),
+    /// 保存されたカウンタを、新しい日付から順に返す。
+    daily: fn() -> Result(List(DailyCount), RepositoryError),
+  )
+}

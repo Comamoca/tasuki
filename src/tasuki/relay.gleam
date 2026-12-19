@@ -8,6 +8,7 @@ import gleam/bool
 import gleam/list
 import tasuki/crypto
 import tasuki/hub.{type ConnectionId, type Hub}
+import tasuki/log
 import tasuki/nostr/event.{type Event}
 import tasuki/nostr/filter.{type Filter}
 import tasuki/nostr/message.{
@@ -15,6 +16,7 @@ import tasuki/nostr/message.{
   RelayClosed, RelayEose, RelayEvent, RelayNotice, RelayOk,
 }
 import tasuki/repository.{type EventRepository}
+import tasuki/stats.{type Stats}
 
 pub type Config {
   Config(
@@ -40,11 +42,11 @@ pub fn default_config() -> Config {
 }
 
 pub type Relay {
-  Relay(config: Config, repository: EventRepository, hub: Hub)
+  Relay(config: Config, repository: EventRepository, hub: Hub, stats: Stats)
 }
 
 pub fn new(config: Config, repository: EventRepository) -> Relay {
-  Relay(config:, repository:, hub: hub.new())
+  Relay(config:, repository:, hub: hub.new(), stats: stats.new())
 }
 
 /// 1 つのテキストメッセージを処理し、送信元へ返すメッセージを返す。
@@ -53,12 +55,20 @@ pub fn handle_text(
   connection: ConnectionId,
   text: String,
 ) -> List(RelayMessage) {
-  use <- bool.guard(
+  use <- bool.lazy_guard(
     bit_array.byte_size(bit_array.from_string(text))
       > relay.config.max_message_length,
-    [RelayNotice("error: message too large")],
+    fn() {
+      stats.increment(relay.stats, stats.InvalidMessage)
+      [RelayNotice("error: message too large")]
+    },
   )
-  case message.parse(text) {
+  let parsed = message.parse(text)
+  case parsed {
+    Ok(_) -> Nil
+    Error(_) -> stats.increment(relay.stats, stats.InvalidMessage)
+  }
+  case parsed {
     Ok(msg) -> handle(relay, connection, msg)
     Error(message.InvalidJson) -> [
       RelayNotice("error: could not parse message"),
@@ -79,6 +89,7 @@ pub fn handle(
     ClientEvent(event) -> [handle_event(relay, event)]
     ClientReq(id, filters) -> handle_req(relay, connection, id, filters)
     ClientClose(id) -> {
+      stats.increment(relay.stats, stats.Close)
       hub.unsubscribe(relay.hub, connection, id)
       []
     }
@@ -86,31 +97,68 @@ pub fn handle(
 }
 
 fn handle_event(relay: Relay, event: Event) -> RelayMessage {
+  let #(metric, reply) = process_event(relay, event)
+  stats.increment(relay.stats, metric)
+  reply
+}
+
+fn process_event(relay: Relay, event: Event) -> #(stats.Metric, RelayMessage) {
   case crypto.verify(event) {
-    Error(error) -> RelayOk(event.id, False, crypto.describe(error))
+    Error(error) -> #(
+      stats.EventRejected,
+      RelayOk(event.id, False, crypto.describe(error)),
+    )
     Ok(Nil) ->
       case event.classify(event.kind) {
         event.Ephemeral -> {
           hub.broadcast(relay.hub, event)
-          RelayOk(event.id, True, "")
+          #(stats.EventEphemeral, RelayOk(event.id, True, ""))
         }
         _ ->
           case relay.repository.save(event) {
             Ok(repository.Saved) -> {
               hub.broadcast(relay.hub, event)
-              RelayOk(event.id, True, "")
+              #(stats.EventSaved, RelayOk(event.id, True, ""))
             }
-            Ok(repository.Duplicate) ->
-              RelayOk(event.id, True, "duplicate: already have this event")
-            Ok(repository.Superseded) ->
-              RelayOk(event.id, False, "duplicate: have a newer version")
-            Error(_) -> RelayOk(event.id, False, "error: could not save event")
+            Ok(repository.Duplicate) -> #(
+              stats.EventDuplicate,
+              RelayOk(event.id, True, "duplicate: already have this event"),
+            )
+            Ok(repository.Superseded) -> #(
+              stats.EventSuperseded,
+              RelayOk(event.id, False, "duplicate: have a newer version"),
+            )
+            Error(error) -> {
+              log.error("failed to save event", [
+                #("event_id", event.id),
+                #("reason", error.message),
+              ])
+              #(
+                stats.EventError,
+                RelayOk(event.id, False, "error: could not save event"),
+              )
+            }
           }
       }
   }
 }
 
 fn handle_req(
+  relay: Relay,
+  connection: ConnectionId,
+  id: String,
+  filters: List(Filter),
+) -> List(RelayMessage) {
+  stats.increment(relay.stats, stats.Req)
+  let replies = process_req(relay, connection, id, filters)
+  case replies {
+    [RelayClosed(..)] -> stats.increment(relay.stats, stats.ReqRejected)
+    _ -> Nil
+  }
+  replies
+}
+
+fn process_req(
   relay: Relay,
   connection: ConnectionId,
   id: String,
@@ -127,7 +175,13 @@ fn handle_req(
     RelayClosed(id, "error: too many filters"),
   ])
   case relay.repository.query(filters) {
-    Error(_) -> [RelayClosed(id, "error: could not query events")]
+    Error(error) -> {
+      log.error("failed to query events", [
+        #("subscription_id", id),
+        #("reason", error.message),
+      ])
+      [RelayClosed(id, "error: could not query events")]
+    }
     Ok(events) -> {
       hub.subscribe(relay.hub, connection, id, filters)
       list.map(events, RelayEvent(id, _))

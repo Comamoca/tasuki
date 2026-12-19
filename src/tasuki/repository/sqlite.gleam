@@ -12,8 +12,9 @@ import gleam/string
 import tasuki/nostr/event.{type Event, Event}
 import tasuki/nostr/filter.{type Filter}
 import tasuki/repository.{
-  type EventRepository, type RepositoryError, type SaveResult, Duplicate,
-  EventRepository, RepositoryError, Saved, Superseded,
+  type DailyCount, type EventRepository, type RepositoryError, type SaveResult,
+  type StatsRepository, Duplicate, EventRepository, RepositoryError, Saved,
+  StatsRepository, Superseded,
 }
 import tasuki/sqlite.{type Connection, type Value}
 
@@ -47,6 +48,13 @@ CREATE TABLE IF NOT EXISTS tags (
 );
 CREATE INDEX IF NOT EXISTS tags_name_value ON tags (name, value);
 CREATE INDEX IF NOT EXISTS tags_event_id ON tags (event_id);
+
+CREATE TABLE IF NOT EXISTS daily_stats (
+  day    TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  count  INTEGER NOT NULL,
+  PRIMARY KEY (day, metric)
+);
 "
 
 /// データベースを開き、スキーマを作成する。
@@ -58,6 +66,12 @@ pub fn open(path: String) -> Result(Connection, RepositoryError) {
 
 pub fn new(connection: Connection) -> EventRepository {
   EventRepository(save: save(connection, _), query: query(connection, _))
+}
+
+pub fn new_stats(connection: Connection) -> StatsRepository {
+  StatsRepository(add: add_counts(connection, _), daily: fn() {
+    daily(connection)
+  })
 }
 
 // --- save ---------------------------------------------------------------
@@ -329,4 +343,41 @@ fn wrap(error: sqlite.SqliteError) -> RepositoryError {
     sqlite.SqliteError(message) -> RepositoryError(message)
     sqlite.DecodeError(_) -> RepositoryError("failed to decode a row")
   }
+}
+
+// --- stats --------------------------------------------------------------
+
+fn add_counts(
+  connection: Connection,
+  counts: List(DailyCount),
+) -> Result(Nil, RepositoryError) {
+  {
+    use <- sqlite.transaction(connection)
+    list.try_each(counts, fn(entry) {
+      let #(day, metric, count) = entry
+      sqlite.run(
+        connection,
+        "INSERT INTO daily_stats (day, metric, count) VALUES (?, ?, ?)
+         ON CONFLICT (day, metric) DO UPDATE SET count = count + excluded.count",
+        [sqlite.text(day), sqlite.text(metric), sqlite.int(count)],
+      )
+    })
+  }
+  |> result.map_error(wrap)
+}
+
+fn daily(connection: Connection) -> Result(List(DailyCount), RepositoryError) {
+  let row = {
+    use day <- decode.field(0, decode.string)
+    use metric <- decode.field(1, decode.string)
+    use count <- decode.field(2, decode.int)
+    decode.success(#(day, metric, count))
+  }
+  sqlite.query(
+    connection,
+    "SELECT day, metric, count FROM daily_stats ORDER BY day DESC, metric ASC",
+    [],
+    row,
+  )
+  |> result.map_error(wrap)
 }
