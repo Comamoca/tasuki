@@ -1,5 +1,5 @@
 name = "tasuki"
-version = "0.1.0"
+version = "0.1.1"
 target = "javascript"
 
 description = "A Nostr relay written in Gleam"
