@@ -4,17 +4,24 @@
 # manifest.toml を読むので、依存を更新しても生成し直す必要がない。
 # buildGleamApplication の gleamNix に `args: import ./gleam-deps.nix (args // { manifest = ...; })`
 # の形で渡す。
+#
+# JavaScript ターゲット専用。Erlang と Elixir のパッケージは出力に使われないので、
+# ビルドせずに空のディレクトリで置き換える。gleam2nix は JavaScript ターゲットで
+# これらを 2 つ以上リンクすると、出力のファイル名が衝突して失敗する。
 {
   lib,
   newScope,
   beamPackages,
   buildGleam,
+  runCommand,
   manifest,
   ...
 }:
 
 let
-  inherit (beamPackages) buildMix buildRebar3 fetchHex;
+  inherit (beamPackages) fetchHex;
+
+  emptyPackage = pkg: _: runCommand pkg.name { } "mkdir -p $out/${pkg.name}";
 
   packages = (builtins.fromTOML (builtins.readFile manifest)).packages;
 
@@ -59,10 +66,8 @@ let
     in
     if tool == "gleam" then
       buildGleam
-    else if tool == "rebar3" || tool == "rebar" then
-      buildRebar3
-    else if tool == "mix" then
-      buildMix
+    else if tool == "rebar3" || tool == "rebar" || tool == "mix" then
+      emptyPackage pkg
     else
       throw "gleam-deps.nix: unsupported build tool \"${tool}\" for ${pkg.name}";
 in

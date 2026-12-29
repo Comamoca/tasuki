@@ -174,18 +174,20 @@ fn process_req(
   use <- bool.guard(list.length(filters) > relay.config.max_filters, [
     RelayClosed(id, "error: too many filters"),
   ])
+  // 問い合わせより先に購読する。Erlang では他の接続と並行に動くので、逆にすると
+  // その間に保存された event が、結果にも配信にも含まれない。
+  hub.subscribe(relay.hub, connection, id, filters)
   case relay.repository.query(filters) {
     Error(error) -> {
+      hub.unsubscribe(relay.hub, connection, id)
       log.error("failed to query events", [
         #("subscription_id", id),
         #("reason", error.message),
       ])
       [RelayClosed(id, "error: could not query events")]
     }
-    Ok(events) -> {
-      hub.subscribe(relay.hub, connection, id, filters)
+    Ok(events) ->
       list.map(events, RelayEvent(id, _))
       |> list.append([RelayEose(id)])
-    }
   }
 }

@@ -62,14 +62,19 @@ fn all_hex(chars: List(String)) -> Bool {
   }
 }
 
+@external(erlang, "tasuki_crypto_ffi", "sha256_hex")
 @external(javascript, "./crypto_ffi.mjs", "sha256Hex")
 fn sha256_hex(text: String) -> String
 
+@external(erlang, "tasuki_crypto_ffi", "schnorr_verify")
 @external(javascript, "./crypto_ffi.mjs", "schnorrVerify")
-fn schnorr_verify(sig: String, message: String, pubkey: String) -> Bool
+@internal
+pub fn schnorr_verify(sig: String, message: String, pubkey: String) -> Bool
 
+@external(erlang, "tasuki_crypto_ffi", "schnorr_sign")
 @external(javascript, "./crypto_ffi.mjs", "schnorrSign")
 fn schnorr_sign(message: String, secret_key: String) -> String
 
+@external(erlang, "tasuki_crypto_ffi", "schnorr_public_key")
 @external(javascript, "./crypto_ffi.mjs", "schnorrPublicKey")
 pub fn public_key(secret_key: String) -> String

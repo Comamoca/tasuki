@@ -1,9 +1,11 @@
 //// NIP-01 の event 型と、その JSON 表現。
 
 import gleam/dynamic/decode.{type Decoder}
+import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/result
+import gleam/string
 
 pub type Event {
   Event(
@@ -81,16 +83,30 @@ pub fn tags_to_json(tags: List(List(String))) -> Json {
 /// id の計算に使うシリアライズ形式 (NIP-01)。
 ///
 /// `[0, pubkey, created_at, kind, tags, content]` を空白なしの JSON にする。
-/// JavaScript ターゲットの gleam_json は `JSON.stringify` を使うので、
-/// 文字列のエスケープは NIP-01 の規定と一致する。
+/// この文字列のハッシュが id になるので、1 バイトでも違うと他の実装の event を
+/// 受け付けられない。文字列は `json_string` でエスケープする。
 pub fn serialize_for_id(event: Event) -> String {
-  json.preprocessed_array([
-    json.int(0),
-    json.string(event.pubkey),
-    json.int(event.created_at),
-    json.int(event.kind),
-    tags_to_json(event.tags),
-    json.string(event.content),
+  let tags =
+    list.map(event.tags, fn(tag) { json_array(list.map(tag, json_string)) })
+  json_array([
+    "0",
+    json_string(event.pubkey),
+    int.to_string(event.created_at),
+    int.to_string(event.kind),
+    json_array(tags),
+    json_string(event.content),
   ])
-  |> json.to_string
+}
+
+fn json_array(items: List(String)) -> String {
+  "[" <> string.join(items, ",") <> "]"
+}
+
+/// `JSON.stringify` と同じ形の JSON 文字列にする。
+///
+/// Erlang の gleam_json は制御文字を `\\u000B` のように大文字の 16 進で書くので、
+/// 使えない。
+@external(erlang, "tasuki_event_ffi", "json_string")
+fn json_string(text: String) -> String {
+  json.to_string(json.string(text))
 }

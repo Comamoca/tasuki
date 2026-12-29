@@ -56,7 +56,15 @@
             pname = "tasuki";
             inherit version;
             src = pkgs.lib.cleanSource ./.;
-            gleamNix = args: import ./nix/gleam-deps.nix (args // { manifest = ./manifest.toml; });
+            gleamNix =
+              args:
+              import ./nix/gleam-deps.nix (
+                args
+                // {
+                  inherit (pkgs) runCommand;
+                  manifest = ./manifest.toml;
+                }
+              );
             gleam = pkgs.gleam.bin.latest;
             target = "javascript";
           };
