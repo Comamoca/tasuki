@@ -85,3 +85,16 @@ jobs:
             sleep 1
           done
           exit 1
+
+      # orangepi5 の systemd サービスはこのパッケージを使う。
+      - name: Build for Erlang
+        run: nix build .#tasuki-erlang -L
+
+      - name: Smoke test (Erlang)
+        run: |
+          TASUKI_PORT=7778 TASUKI_DB="$RUNNER_TEMP/tasuki-erlang.db" ./result/bin/tasuki &
+          for _ in $(seq 1 30); do
+            curl -sf -H 'accept: application/nostr+json' http://127.0.0.1:7778 && exit 0
+            sleep 1
+          done
+          exit 1

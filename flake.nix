@@ -50,23 +50,37 @@
           # バージョンは gleam.toml を正とする (tagpr が更新する)。
           version = (builtins.fromTOML (builtins.readFile ./gleam.toml)).version;
 
-          # Gleam のソースを JavaScript にコンパイルする。
           # 依存は評価時に manifest.toml から組み立てる (nix/gleam-deps.nix)。
+          gleamNix =
+            buildErlangPackages: args:
+            import ./nix/gleam-deps.nix (
+              args
+              // {
+                inherit (pkgs) runCommand;
+                inherit buildErlangPackages;
+                manifest = ./manifest.toml;
+              }
+            );
+
+          # Gleam のソースを JavaScript にコンパイルする。
           tasukiGleam = pkgs.buildGleamApplication {
             pname = "tasuki";
             inherit version;
             src = pkgs.lib.cleanSource ./.;
-            gleamNix =
-              args:
-              import ./nix/gleam-deps.nix (
-                args
-                // {
-                  inherit (pkgs) runCommand;
-                  manifest = ./manifest.toml;
-                }
-              );
+            gleamNix = gleamNix false;
             gleam = pkgs.gleam.bin.latest;
             target = "javascript";
+          };
+
+          # Erlang にコンパイルする。BEAM の上で動くので、relay を systemd の
+          # サービスとして動かすときはこちらを使う (orangepi5/tasuki.nix)。
+          tasukiErlang = pkgs.buildGleamApplication {
+            pname = "tasuki";
+            inherit version;
+            src = pkgs.lib.cleanSource ./.;
+            gleamNix = gleamNix true;
+            gleam = pkgs.gleam.bin.latest;
+            target = "erlang";
           };
 
           # npm の依存。bun.lock の integrity から組み立てる (nix/node-modules.nix)。
@@ -187,6 +201,7 @@
           packages = {
             default = tasuki;
             inherit tasuki;
+            tasuki-erlang = tasukiErlang;
             tasuki-gleam = tasukiGleam;
           };
         };
