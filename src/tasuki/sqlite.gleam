@@ -1,6 +1,8 @@
-//// node:sqlite (DatabaseSync) の薄いラッパー。
+//// SQLite の薄いラッパー。JavaScript では node:sqlite (DatabaseSync)、
+//// Erlang では esqlite を使う。
 ////
-//// DatabaseSync は同期 API なので、ここの関数もすべて同期で結果を返す。
+//// ここの関数はすべて同期で結果を返す。Erlang では接続を持つプロセスが操作を
+//// 順に実行するので、複数のプロセスから同じ接続を使える。
 
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
@@ -9,7 +11,7 @@ import gleam/result
 
 pub type Connection
 
-/// SQL のプレースホルダに渡す値。実体は JavaScript のプリミティブ値。
+/// SQL のプレースホルダに渡す値。実体は各ターゲットのプリミティブ値。
 pub type Value
 
 pub type SqliteError {
@@ -17,12 +19,15 @@ pub type SqliteError {
   DecodeError(List(decode.DecodeError))
 }
 
+@external(erlang, "tasuki_sqlite_ffi", "identity")
 @external(javascript, "./sqlite_ffi.mjs", "identity")
 pub fn text(value: String) -> Value
 
+@external(erlang, "tasuki_sqlite_ffi", "identity")
 @external(javascript, "./sqlite_ffi.mjs", "identity")
 pub fn int(value: Int) -> Value
 
+@external(erlang, "tasuki_sqlite_ffi", "null")
 @external(javascript, "./sqlite_ffi.mjs", "nullValue")
 pub fn null() -> Value
 
@@ -30,6 +35,7 @@ pub fn open(path: String) -> Result(Connection, SqliteError) {
   ffi_open(path) |> result.map_error(SqliteError)
 }
 
+@external(erlang, "tasuki_sqlite_ffi", "close")
 @external(javascript, "./sqlite_ffi.mjs", "close")
 pub fn close(connection: Connection) -> Nil
 
@@ -49,7 +55,7 @@ pub fn run(
 
 /// 1 つの文を実行し、各行を decoder で読み込む。
 ///
-/// 行は列の配列として渡るので、decoder では `decode.field(0, ...)` のように
+/// 行は列の配列 (Erlang ではタプル) として渡るので、decoder では `decode.field(0, ...)` のように
 /// 添字で列を取り出す。
 pub fn query(
   connection: Connection,
@@ -66,11 +72,12 @@ pub fn query(
 }
 
 /// `f` を 1 つのトランザクションの中で実行する。
-/// `f` が Error を返したらロールバックする。
+/// `f` が Error を返したらロールバックする。`f` の中では同じ接続だけを使う。
 pub fn transaction(
   connection: Connection,
   f: fn() -> Result(a, SqliteError),
 ) -> Result(a, SqliteError) {
+  use <- exclusive(connection)
   use _ <- result.try(exec(connection, "BEGIN IMMEDIATE"))
   case f() {
     Ok(value) -> {
@@ -84,12 +91,21 @@ pub fn transaction(
   }
 }
 
+/// `f` の間に、他のプロセスの操作を挟まない。
+@external(erlang, "tasuki_sqlite_ffi", "exclusive")
+fn exclusive(_connection: Connection, f: fn() -> a) -> a {
+  f()
+}
+
+@external(erlang, "tasuki_sqlite_ffi", "open")
 @external(javascript, "./sqlite_ffi.mjs", "open")
 fn ffi_open(path: String) -> Result(Connection, String)
 
+@external(erlang, "tasuki_sqlite_ffi", "exec")
 @external(javascript, "./sqlite_ffi.mjs", "exec")
 fn ffi_exec(connection: Connection, sql: String) -> Result(Nil, String)
 
+@external(erlang, "tasuki_sqlite_ffi", "run")
 @external(javascript, "./sqlite_ffi.mjs", "run")
 fn ffi_run(
   connection: Connection,
@@ -97,6 +113,7 @@ fn ffi_run(
   params: List(Value),
 ) -> Result(Int, String)
 
+@external(erlang, "tasuki_sqlite_ffi", "values")
 @external(javascript, "./sqlite_ffi.mjs", "values")
 fn ffi_values(
   connection: Connection,

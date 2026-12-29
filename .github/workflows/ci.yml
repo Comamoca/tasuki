@@ -32,6 +32,35 @@ jobs:
       - name: Run tests
         run: nix develop --command gleam test
 
+  test-erlang:
+    name: Test (Erlang)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v35
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Install dependencies
+        run: |
+          nix develop --command bun install --frozen-lockfile
+          nix develop --command gleam deps download
+
+      - name: Run tests
+        run: nix develop --command gleam test --target erlang
+
+      - name: Build shipment
+        run: nix develop --command gleam export erlang-shipment
+
+      - name: Smoke test
+        run: |
+          TASUKI_PORT=7777 TASUKI_DB="$RUNNER_TEMP/tasuki.db" \
+            nix develop --command ./build/erlang-shipment/entrypoint.sh run &
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7777
+          nix develop --command bun scripts/smoke.mjs 7777
+
   nix-build:
     name: Nix build
     runs-on: ubuntu-latest

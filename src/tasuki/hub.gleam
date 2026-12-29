@@ -1,7 +1,7 @@
 //// 接続中のクライアントと、その購読を管理する。
 ////
-//// JavaScript ランタイムは単一スレッドで動き、どのコールバックからでも
-//// WebSocket に書き込めるので、全接続を 1 つの可変な Map で持つ。
+//// どちらのターゲットでも、どこからでも任意の接続の WebSocket に書き込めるので、
+//// 全接続を 1 か所で持つ。JavaScript では可変な Map、Erlang では ETS に置く。
 
 import gleam/list
 import hinoto/websocket.{type WebSocket}
@@ -14,21 +14,27 @@ pub type Hub
 pub type ConnectionId =
   String
 
+@external(erlang, "tasuki_hub_ffi", "create")
 @external(javascript, "./hub_ffi.mjs", "create")
 pub fn new() -> Hub
 
+@external(erlang, "tasuki_hub_ffi", "new_connection_id")
 @external(javascript, "./hub_ffi.mjs", "newConnectionId")
 pub fn new_connection_id() -> ConnectionId
 
+@external(erlang, "tasuki_hub_ffi", "register")
 @external(javascript, "./hub_ffi.mjs", "register")
 pub fn register(hub: Hub, id: ConnectionId, socket: WebSocket) -> Nil
 
+@external(erlang, "tasuki_hub_ffi", "unregister")
 @external(javascript, "./hub_ffi.mjs", "unregister")
 pub fn unregister(hub: Hub, id: ConnectionId) -> Nil
 
+@external(erlang, "tasuki_hub_ffi", "subscription_count")
 @external(javascript, "./hub_ffi.mjs", "subscriptionCount")
 pub fn subscription_count(hub: Hub, id: ConnectionId) -> Int
 
+@external(erlang, "tasuki_hub_ffi", "has_subscription")
 @external(javascript, "./hub_ffi.mjs", "hasSubscription")
 pub fn has_subscription(
   hub: Hub,
@@ -37,6 +43,7 @@ pub fn has_subscription(
 ) -> Bool
 
 /// 購読を登録する。同じ subscription id があれば置き換える。
+@external(erlang, "tasuki_hub_ffi", "subscribe")
 @external(javascript, "./hub_ffi.mjs", "subscribe")
 pub fn subscribe(
   hub: Hub,
@@ -45,12 +52,15 @@ pub fn subscribe(
   filters: List(Filter),
 ) -> Nil
 
+@external(erlang, "tasuki_hub_ffi", "unsubscribe")
 @external(javascript, "./hub_ffi.mjs", "unsubscribe")
 pub fn unsubscribe(hub: Hub, id: ConnectionId, subscription_id: String) -> Nil
 
+@external(erlang, "tasuki_hub_ffi", "connection_count")
 @external(javascript, "./hub_ffi.mjs", "connectionCount")
 pub fn connection_count(hub: Hub) -> Int
 
+@external(erlang, "tasuki_hub_ffi", "entries")
 @external(javascript, "./hub_ffi.mjs", "entries")
 fn entries(hub: Hub) -> List(#(WebSocket, List(#(String, List(Filter)))))
 

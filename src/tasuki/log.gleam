@@ -1,5 +1,6 @@
 //// 1 行 1 件の JSON で標準出力にログを書く。
 
+import gleam/io
 import gleam/json
 import gleam/list
 
@@ -24,11 +25,9 @@ fn emit(
   ]
   |> json.object
   |> json.to_string
-  |> write
+  |> io.println
 }
 
-@external(javascript, "./log_ffi.mjs", "write")
-fn write(line: String) -> Nil
-
+@external(erlang, "tasuki_ffi", "now")
 @external(javascript, "./log_ffi.mjs", "now")
 fn now() -> String

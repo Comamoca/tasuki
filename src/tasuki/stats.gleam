@@ -55,6 +55,7 @@ pub fn metric_name(metric: Metric) -> String {
   }
 }
 
+@external(erlang, "tasuki_stats_ffi", "create")
 @external(javascript, "./stats_ffi.mjs", "create")
 pub fn new() -> Stats
 
@@ -80,6 +81,9 @@ pub fn flush(stats: Stats, repository: StatsRepository) -> Nil {
 }
 
 /// `interval_ms` ごとと、プロセスの終了時にカウンタを書き出す。
+///
+/// Erlang では SIGINT を受け取れないので、終了時に書き出すのは SIGTERM で
+/// 止めたときだけになる。
 pub fn start_flushing(
   stats: Stats,
   repository: StatsRepository,
@@ -92,18 +96,23 @@ pub fn start_flushing(
   ])
 }
 
+@external(erlang, "tasuki_stats_ffi", "today")
 @external(javascript, "./stats_ffi.mjs", "today")
 fn today() -> String
 
+@external(erlang, "tasuki_stats_ffi", "add")
 @external(javascript, "./stats_ffi.mjs", "add")
 fn add(stats: Stats, day: String, metric: String, count: Int) -> Nil
 
 /// 溜まったカウンタを `#(day, metric, count)` の形ですべて取り出し、空にする。
+@external(erlang, "tasuki_stats_ffi", "take")
 @external(javascript, "./stats_ffi.mjs", "take")
 pub fn take(stats: Stats) -> List(#(String, String, Int))
 
+@external(erlang, "tasuki_stats_ffi", "set_interval")
 @external(javascript, "./stats_ffi.mjs", "setInterval_")
 fn set_interval(ms: Int, f: fn() -> Nil) -> Nil
 
+@external(erlang, "tasuki_stats_ffi", "on_exit")
 @external(javascript, "./stats_ffi.mjs", "onExit")
 fn on_exit(f: fn() -> Nil) -> Nil

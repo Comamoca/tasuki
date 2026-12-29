@@ -1,17 +1,14 @@
-//// HTTP と WebSocket の入口。hinoto の Bun ランタイムで動かす。
+//// HTTP と WebSocket の処理。サーバーの起動は `tasuki/server` が行う。
 
 import gleam/http
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
-import gleam/javascript/promise.{type Promise}
 import gleam/json
 import gleam/list
 import gleam/string
-import hinoto.{type Hinoto}
 import hinoto/body.{type Body, StringBody}
-import hinoto/runtime/bun
-import hinoto/websocket.{type WebSocketHandler}
+import hinoto/websocket.{type SyncWebSocketHandler}
 import tasuki/hub.{type ConnectionId}
 import tasuki/log
 import tasuki/nostr/message
@@ -22,29 +19,8 @@ pub const software = "https://github.com/Comamoca/tasuki"
 
 pub const version = "0.1.1"
 
-pub fn handler(
-  relay: Relay,
-) -> fn(Hinoto(Nil, Body)) -> Promise(Hinoto(Nil, Body)) {
-  fn(ctx: Hinoto(Nil, Body)) {
-    let req = ctx.request
-    case is_websocket_upgrade(req) {
-      True ->
-        bun.upgrade_websocket(
-          ctx,
-          websocket_handler(relay),
-          hub.new_connection_id(),
-        )
-      False -> {
-        stats.increment(relay.stats, stats.HttpRequest)
-        hinoto.handle(ctx, fn(req) {
-          promise.resolve(http_response(relay, req))
-        })
-      }
-    }
-  }
-}
-
-fn http_response(relay: Relay, req: Request(Body)) -> Response(Body) {
+pub fn http_response(relay: Relay, req: Request(Body)) -> Response(Body) {
+  stats.increment(relay.stats, stats.HttpRequest)
   case req.method, accepts_nostr_json(req) {
     http.Options, _ ->
       response.new(204)
@@ -89,8 +65,10 @@ fn relay_information(relay: Relay) -> String {
   |> json.to_string
 }
 
-fn websocket_handler(relay: Relay) -> WebSocketHandler(ConnectionId, Nil) {
-  websocket.handler(
+pub fn websocket_handler(
+  relay: Relay,
+) -> SyncWebSocketHandler(ConnectionId, Nil) {
+  websocket.sync_handler(
     on_open: fn(socket, id, _ctx) {
       hub.register(relay.hub, id, socket)
       stats.increment(relay.stats, stats.WebSocketConnect)
@@ -98,7 +76,7 @@ fn websocket_handler(relay: Relay) -> WebSocketHandler(ConnectionId, Nil) {
         #("connection_id", id),
         #("connections", int.to_string(hub.connection_count(relay.hub))),
       ])
-      promise.resolve(id)
+      id
     },
     on_message: fn(socket, id, _ctx, msg) {
       case msg {
@@ -116,7 +94,7 @@ fn websocket_handler(relay: Relay) -> WebSocketHandler(ConnectionId, Nil) {
           )
         websocket.Close(..) | websocket.Ping | websocket.Pong -> Nil
       }
-      promise.resolve(id)
+      id
     },
     on_close: fn(_socket, id, _ctx) {
       hub.unregister(relay.hub, id)
@@ -124,12 +102,12 @@ fn websocket_handler(relay: Relay) -> WebSocketHandler(ConnectionId, Nil) {
         #("connection_id", id),
         #("connections", int.to_string(hub.connection_count(relay.hub))),
       ])
-      promise.resolve(Nil)
+      Nil
     },
   )
 }
 
-fn is_websocket_upgrade(req: Request(Body)) -> Bool {
+pub fn is_websocket_upgrade(req: Request(Body)) -> Bool {
   case request.get_header(req, "upgrade") {
     Ok(value) -> string.lowercase(value) == "websocket"
     Error(_) -> False
